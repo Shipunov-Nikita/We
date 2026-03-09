@@ -1,0 +1,125 @@
+# =============================================================================
+# We App — Docker Compose
+# =============================================================================
+# Зачем этот файл:
+# Вместо того чтобы ставить MySQL, Redis и другие сервисы вручную на свой
+# компьютер (и мучиться с версиями, путями, конфликтами), мы описываем всё
+# в одном файле. Команда "docker-compose up -d" поднимает ВСЁ за секунды.
+# =============================================================================
+
+services:
+  # ---------------------------------------------------------------------------
+  # MySQL 9.0 — основная база данных
+  # ---------------------------------------------------------------------------
+  # Почему MySQL а не PostgreSQL:
+  #   - Проще для новичка (больше материалов на русском)
+  #   - Нативная поддержка POINT для геолокации
+  #   - Для нашего масштаба разницы нет
+  # Альтернатива: PostgreSQL (лучше для сложных запросов, jsonb, но сложнее)
+  # ---------------------------------------------------------------------------
+  mysql:
+    image: mysql:9.0
+    container_name: we_mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      # Данные сохраняются между перезапусками контейнера
+      - mysql_data:/var/lib/mysql
+      # init.sql выполняется ТОЛЬКО при первом запуске (когда том пустой)
+      - ./docker/mysql/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    command: >
+      --character-set-server=utf8mb4
+      --collation-server=utf8mb4_unicode_ci
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ---------------------------------------------------------------------------
+  # Redis 7 — кэш, сессии, pub/sub для WebSocket
+  # ---------------------------------------------------------------------------
+  # Зачем Redis:
+  #   1. Хранение refresh-токенов (быстрый доступ + TTL для автоудаления)
+  #   2. Геолокация пользователей (часто обновляется, не нужна в MySQL)
+  #   3. Redis adapter для Socket.IO (если потом будет несколько серверов)
+  #   4. Кэширование частых запросов (профиль, настройки)
+  # Альтернатива: Memcached (проще, но нет pub/sub и persistence)
+  # ---------------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: we_redis
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+      - ./docker/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+    command: redis-server /usr/local/etc/redis/redis.conf
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ---------------------------------------------------------------------------
+  # Adminer — веб-интерфейс для просмотра базы данных
+  # ---------------------------------------------------------------------------
+  # Зачем: чтобы видеть таблицы, данные, выполнять запросы через браузер
+  # Открывай http://localhost:8080 после запуска
+  # Альтернатива: phpMyAdmin (тяжелее), DBeaver (десктоп), MySQL Workbench
+  # ---------------------------------------------------------------------------
+  adminer:
+    image: adminer:latest
+    container_name: we_adminer
+    restart: unless-stopped
+    ports:
+      - "${ADMINER_PORT:-8080}:8080"
+    environment:
+      ADMINER_DEFAULT_SERVER: mysql
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  # ---------------------------------------------------------------------------
+  # MinIO — S3-совместимое хранилище для музыкальных файлов
+  # ---------------------------------------------------------------------------
+  # Зачем: хранить загруженные mp3/m4a файлы отдельно от БД
+  # Консоль: http://localhost:9001 (minioadmin / minioadmin)
+  # Альтернатива: AWS S3 (дороже), локальная ФС (не масштабируется)
+  # ---------------------------------------------------------------------------
+  minio:
+    image: minio/minio:latest
+    container_name: we_minio
+    restart: unless-stopped
+    ports:
+      - "${MINIO_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    volumes:
+      - minio_data:/data
+    command: server /data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+# ---------------------------------------------------------------------------
+# Volumes — именованные тома для сохранения данных между перезапусками
+# ---------------------------------------------------------------------------
+volumes:
+  mysql_data:
+    name: we_mysql_data
+  redis_data:
+    name: we_redis_data
+  minio_data:
+    name: we_minio_data

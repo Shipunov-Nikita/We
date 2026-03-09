@@ -1,0 +1,29 @@
+name: we_app
+description: We — приложение для пар
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.2.0 <4.0.0'
+  flutter: '>=3.16.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_design_icons_flutter: ^7.0.7296
+  http: ^1.2.0
+  socket_io_client: ^3.0.2
+  flutter_secure_storage: ^9.2.4
+  provider: ^6.1.2
+  just_audio: ^0.9.42
+  file_picker: ^8.1.6
+  share_plus: ^10.1.4
+  path: ^1.9.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
